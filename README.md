@@ -286,6 +286,10 @@ python serve.py -h
 You can parse documents using CLI or serve with demo and FastAPI.
 
 ##### 4.1 Parse using CLI
+
+From `parsing/`, run `python parse.py -i ../images_test -o output/test --plan --skip-processed` to list pending, skipped and unsupported files as JSON. The plan runs with standard Python, before loading PyTorch, vLLM or any weights. Remove `--plan` to run it. Resume skips nonempty Markdown files by stem; it does not verify that the model or source file is unchanged. Choose a new output directory when changing either. Rename colliding files such as `page.png` and `page.pdf` before parsing.
+
+To pin model downloads, pass `--revision` to `download_model.py`. `--output-dir` selects the parent of the model folder.
 Parse a single document or a directory containing PDFs or images:
 ```bash
 cd parsing
