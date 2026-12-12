@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 from pathlib import Path
 from dataclasses import dataclass
-from input_plan import plan_documents
+from input_plan import plan_documents, write_results
 from types import SimpleNamespace
 from typing import Union
 from urllib.parse import urlparse, urlunparse
@@ -1802,10 +1802,7 @@ def run_streaming_pipeline(
     all_results = [
         record for _, record in sorted(completed_records, key=lambda x: x[0])
     ]
-    (out_dir / "all_results.json").write_text(
-        json.dumps(all_results, ensure_ascii=False, indent=1),
-        encoding="utf-8",
-    )
+    write_results(out_dir / 'all_results.json', all_results, plan.skipped, json_dir)
     time_used = time.time() - t_start
     time_parse = 0.0
     if stats["parse_started_at"] is not None and stats["parse_finished_at"] is not None:

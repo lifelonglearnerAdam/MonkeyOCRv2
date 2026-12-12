@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from parsing.input_plan import plan_documents
+from parsing.input_plan import plan_documents, write_results
 
 
 class PlanTests(unittest.TestCase):
@@ -27,6 +27,22 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(report['skipped']), 1)
         self.assertEqual(len(report['ignored']), 1)
         self.assertEqual(len(plan_documents(self.root, self.md).pending), 2)
+
+    def test_resume_preserves_previous_rows_and_never_publishes_partial_json(self):
+        target = self.root / 'all_results.json'
+        target.write_text('old')
+        completed = [self.root / 'a.pdf']
+        fresh = [{'image_name': 'z.jpg'}]
+        with self.assertRaisesRegex(ValueError, 'Missing'):
+            write_results(target, fresh, completed, self.root)
+        self.assertEqual(target.read_text(), 'old')
+        (self.root / 'a.json').write_text('{"image_name":"a.pdf"}')
+        write_results(target, fresh, completed, self.root)
+        data = json.loads(target.read_text())
+        self.assertEqual([r['image_name'] for r in data], ['a.pdf', 'z.jpg'])
+        with self.assertRaises(TypeError):
+            write_results(target, [object()], [], self.root)
+        self.assertEqual(json.loads(target.read_text()), data)
 
     def test_reject_duplicate_stems(self):
         for filename in ['page.jpg', 'page.pdf']:
