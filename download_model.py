@@ -1,19 +1,35 @@
-from argparse import ArgumentParser
-import os
+"""Fetch a named Zenos model snapshot using the selected provider."""
+
+from argparse import ArgumentParser, ArgumentTypeError
+from pathlib import Path
+import re
+
+
+def model_name(value):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', value):
+        raise ArgumentTypeError('Expected a model name, e.g. MonkeyOCRv2-B-Parsing')
+    return value
+
+
+def main(argv=None):
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--type', '-t', choices=('huggingface', 'modelscope'), default='huggingface')
+    parser.add_argument('--name', '-n', type=model_name, default='MonkeyOCRv2-B-Parsing')
+    parser.add_argument('--revision', help='Pin a provider revision for reproducible inference')
+    parser.add_argument('--output-dir', type=Path, default=Path(__file__).resolve().parent / 'model_weight')
+    args = parser.parse_args(argv)
+    if args.type == 'huggingface':
+        from huggingface_hub import snapshot_download
+    else:
+        from modelscope import snapshot_download
+
+    # Both clients accept the repository ID positionally. Modern Hub clients
+    # resume automatically and no longer accept resume_download or symlink flags.
+    directory = args.output_dir / args.name
+    options = {'revision': args.revision} if args.revision else {}
+    snapshot_download('zenosai/' + args.name, local_dir=str(directory), **options)
+    print(f'Downloaded {args.name} to {directory}')
 
 
 if __name__ == '__main__':
-    parser = ArgumentParser()
-    parser.add_argument('--type', '-t', type=str, default="huggingface") # huggingface or modelscope
-    parser.add_argument('--name', '-n', type=str, default="MonkeyOCRv2-B-Parsing") # MonkeyOCRv2-S-Parsing
-    args = parser.parse_args()
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    model_dir = os.path.join(script_dir, "model_weight", args.name)
-    if not os.path.exists(model_dir):
-        os.makedirs(model_dir)
-    if args.type == "huggingface":
-        from huggingface_hub import snapshot_download
-        snapshot_download(repo_id="zenosai/"+args.name, local_dir=model_dir, local_dir_use_symlinks=False, resume_download=True)
-    elif args.type == "modelscope":
-        from modelscope import snapshot_download
-        snapshot_download(repo_id="zenosai/"+args.name, local_dir=model_dir)
+    main()

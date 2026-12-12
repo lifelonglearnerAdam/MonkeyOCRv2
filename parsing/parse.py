@@ -1,18 +1,16 @@
 import argparse
 
-from core_runner import (
-    BackendConfig,
-    BackendManager,
-    PipelineConfig,
-    run_pipeline,
-    run_single_task_recognition,
-)
+import json
+from pathlib import Path
+
+from input_plan import plan_documents
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input-path", "-i", default="../images_test", help="Input file or folder containing PDFs, images, or both")
-    parser.add_argument("--model-path", "-m", default="../model_weight/MonkeyOCRv2-B-Parsing", help="Model path")
+    root = Path(__file__).resolve().parent.parent
+    parser.add_argument("--input-path", "-i", default=str(root / 'images_test'), help="Input file or folder containing PDFs, images, or both")
+    parser.add_argument("--model-path", "-m", default=str(root / 'model_weight/MonkeyOCRv2-B-Parsing'), help="Model path")
     parser.add_argument("--output-path", "-o", default="./output/test", help="Output directory")
     parser.add_argument("--tp", type=int, default=1, help="tensor parallel size")
     parser.add_argument("--max-pixels", type=int, default=1003520, help="Maximum input image pixels; larger images are resized proportionally")
@@ -33,8 +31,25 @@ def main():
     parser.add_argument("--retry-repeat-max-retries", type=int, default=3, help="Maximum retry attempts for repeated-token outputs")
     parser.add_argument("--keep-header-footer", action="store_true", help="Keep Page-header and Page-footer blocks in markdown output; JSON output always keeps them")
     parser.add_argument("--use-base64", "--use_base64", action="store_true", default=False, help="Write Picture blocks as base64 in markdown; by default images are saved to output/images and referenced by relative path")
+    parser.add_argument('--plan', action='store_true', help='List pending full documents as JSON without loading models')
     args = parser.parse_args()
+    if args.plan and args.task:
+        parser.error('--plan applies to full-document parsing only')
+    if not args.task:
+        try:
+            plan = plan_documents(args.input_path, Path(args.output_path) / 'markdowns', args.skip_processed)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        if args.plan:
+            print(json.dumps(plan.summary(), ensure_ascii=False, indent=2))
+            return
+        if not plan.pending:
+            print('No pending documents. Existing outputs were left unchanged.')
+            return
 
+    from core_runner import (
+        BackendConfig, BackendManager, PipelineConfig, run_pipeline, run_single_task_recognition,
+    )
     backend_config = BackendConfig(
         model_path=args.model_path,
         server_url=args.server_url,

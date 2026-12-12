@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 from pathlib import Path
 from dataclasses import dataclass
+from input_plan import plan_documents, write_results
 from types import SimpleNamespace
 from typing import Union
 from urllib.parse import urlparse, urlunparse
@@ -1251,32 +1252,10 @@ def load_image(image_url: Union[str, Path, Image.Image], max_pixels: int = None,
     return img
 
 
-def _list_input_files(input_path: str):
-    p = Path(input_path)
-    return [p] if p.is_file() else sorted([x for x in p.iterdir() if x.is_file()])
-
-
-def _count_pending_documents(input_path: str, md_dir: Path, skip_processed: bool) -> int:
-    image_ext = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff", ".pdf"}
+def _count_pending_pages(files: tuple[Path, ...]) -> int:
     total = 0
-    for f in _list_input_files(input_path):
-        if f.suffix.lower() not in image_ext:
-            continue
-        if skip_processed and (md_dir / f"{f.stem}.md").exists():
-            continue
-        total += 1
-    return total
-
-
-def _count_pending_pages(input_path: str, md_dir: Path, skip_processed: bool) -> int:
-    image_ext = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-    total = 0
-    for f in _list_input_files(input_path):
+    for f in files:
         ext = f.suffix.lower()
-        if ext not in image_ext and ext != ".pdf":
-            continue
-        if skip_processed and (md_dir / f"{f.stem}.md").exists():
-            continue
         if ext == ".pdf":
             try:
                 import pypdfium2 as pdfium
@@ -1295,10 +1274,8 @@ def _count_pending_pages(input_path: str, md_dir: Path, skip_processed: bool) ->
     return total
 
 
-def _iter_input_documents(input_path: str):
-    p = Path(input_path)
+def _iter_input_documents(files: tuple[Path, ...]):
     image_ext = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
-    files = [p] if p.is_file() else sorted([x for x in p.iterdir() if x.is_file()])
     for f in files:
         ext = f.suffix.lower()
         if ext == ".pdf":
@@ -1370,11 +1347,13 @@ def run_streaming_pipeline(
     }
 
     layout_dir = out_dir / "layouts" if args.draw_layout else None
-    total_docs = _count_pending_documents(args.input_path, md_dir, args.skip_processed)
+    plan = plan_documents(args.input_path, md_dir, args.skip_processed)
+    total_docs = len(plan.pending)
+    stats["skipped_docs"] = len(plan.skipped)
     pbar = None
     pre_pbar = None
     if show_progress_bar and tqdm is not None and total_docs > 0:
-        total_pages = _count_pending_pages(args.input_path, md_dir, args.skip_processed)
+        total_pages = _count_pending_pages(plan.pending)
         pre_pbar = tqdm(
             total=total_pages,
             dynamic_ncols=True,
@@ -1712,10 +1691,7 @@ def run_streaming_pipeline(
     pipeline_error = None
     try:
         doc_idx = 0
-        for doc in _iter_input_documents(args.input_path):
-            if args.skip_processed and (md_dir / f"{doc['name']}.md").exists():
-                stats["skipped_docs"] += 1
-                continue
+        for doc in _iter_input_documents(plan.pending):
             doc_id = doc_idx
             doc_idx += 1
             page_count = doc["pdf_pages"]
@@ -1826,10 +1802,7 @@ def run_streaming_pipeline(
     all_results = [
         record for _, record in sorted(completed_records, key=lambda x: x[0])
     ]
-    (out_dir / "all_results.json").write_text(
-        json.dumps(all_results, ensure_ascii=False, indent=1),
-        encoding="utf-8",
-    )
+    write_results(out_dir / 'all_results.json', all_results, plan.skipped, json_dir)
     time_used = time.time() - t_start
     time_parse = 0.0
     if stats["parse_started_at"] is not None and stats["parse_finished_at"] is not None:
